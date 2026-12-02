@@ -25,8 +25,9 @@
     attributes: true,
     attributeFilter: textAttributes
   };
-  let keywords = [];
-  let keywordLabels = [];
+  let keywords = new Set();
+  let rules = [];
+  let hasCompoundRules = false;
   let initialSettingsLoaded = false;
   const settings = { enabled: true, keywords: [] };
   const changedSettings = new Set();
@@ -67,9 +68,9 @@
 
   function findKeywords(value, found) {
     const text = value.toLowerCase().replace(/\s+/gu, " ");
-    keywords.forEach((keyword, index) => {
-      if (text.includes(keyword)) found.add(index);
-    });
+    for (const keyword of keywords) {
+      if (text.includes(keyword)) found.add(keyword);
+    }
   }
 
   function matchingKeywords(element) {
@@ -143,7 +144,7 @@
     if (!found.size) return;
     const target = containerFor(element);
     if (!matches.has(target)) matches.set(target, found);
-    else for (const index of found) matches.get(target).add(index);
+    else for (const keyword of found) matches.get(target).add(keyword);
   }
 
   function showNotice(target, message) {
@@ -165,14 +166,19 @@
   }
 
   function applyMatches(matches) {
+    const matchingRules = new Map();
     for (const [target, found] of matches) {
+      const labels = rules.filter(({ terms }) => terms.every((term) => found.has(term)))
+        .map(({ label }) => label);
+      if (labels.length) matchingRules.set(target, labels);
+    }
+    for (const [target, labels] of matchingRules) {
       if (!target.isConnected || replacements.has(target)) continue;
       let ancestor = parentOf(target);
-      while (ancestor && !matches.has(ancestor) && !replacements.has(ancestor)) {
+      while (ancestor && !matchingRules.has(ancestor) && !replacements.has(ancestor)) {
         ancestor = parentOf(ancestor);
       }
       if (!ancestor) {
-        const labels = keywordLabels.filter((_, index) => found.has(index));
         showNotice(target, "This element may contain spoilers. Keywords: " + labels.join(", "));
       }
     }
@@ -205,7 +211,7 @@
         ? record.target : record.target.parentElement || record.target.host;
       if (element?.isConnected && !element.closest(ignored)) changed.add(element);
     }
-    if (!keywords.length || (!changed.size && !added.size)) return;
+    if (!keywords.size || (!changed.size && !added.size)) return;
 
     for (const target of replacements.keys()) {
       const placeholder = replacements.get(target);
@@ -230,12 +236,16 @@
     for (const node of [...added, ...rescan]) {
       if (node.isConnected && !node.closest(ignored)) collect(node, matches);
     }
+    if (hasCompoundRules) {
+      // A changed term can complete a rule with text elsewhere in the same item.
+      for (const target of [...matches.keys()]) collect(target, matches);
+    }
     applyMatches(matches);
   }
 
   function fullScan() {
     const matches = new Map();
-    if (document.body && keywords.length) collect(document.body, matches);
+    if (document.body && keywords.size) collect(document.body, matches);
     applyMatches(matches);
   }
 
@@ -244,16 +254,22 @@
   }
 
   function setKeywords(labels) {
-    keywordLabels = Array.isArray(labels) ? labels.filter((value) => typeof value === "string" && value.trim()) : [];
-    keywords = keywordLabels.map((value) => value.trim().toLowerCase().replace(/\s+/gu, " "));
+    const validLabels = Array.isArray(labels)
+      ? labels.filter((value) => typeof value === "string" && value.trim()) : [];
+    rules = validLabels.map((label) => ({
+      label,
+      terms: label.trim().toLowerCase().replace(/\s+/gu, " ").split(/(?<=\S) \+ (?=\S)/u)
+    }));
+    keywords = new Set(rules.flatMap(({ terms }) => terms));
+    hasCompoundRules = rules.some(({ terms }) => terms.length > 1);
     for (const target of replacements.keys()) restore(target);
-    if (keywords.length) {
+    if (keywords.size) {
       observer.observe(document, observation);
       fullScan();
     } else {
       observer.disconnect();
     }
-    if (!keywords.length || document.readyState !== "loading") reveal();
+    if (!keywords.size || document.readyState !== "loading") reveal();
   }
 
   function applySettings() {

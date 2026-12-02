@@ -9,7 +9,7 @@ Spoiler Filter is a Chrome Manifest V3 extension that hides page items that cont
 1. Open `chrome://extensions`.
 2. Turn on **Developer mode**.
 3. Choose **Load unpacked** and select the folder containing `manifest.json`.
-4. Open **Spoiler Filter** from Chrome’s Extensions menu, enter one keyword or phrase per line, and select **Save keywords**.
+4. Open **Spoiler Filter** from Chrome’s Extensions menu, enter one rule per line, and select **Save keywords**. Use ` + ` between terms to require all of them in the same item. For example, `GTA + ending` hides an item only when it contains both terms. An item is hidden if it matches any line.
 5. Reload tabs that were open before you installed the extension.
 
 With keywords configured, the extension covers a newly opened page while it scans the initial DOM. It hides matching cards or list items, including their thumbnails, and replaces each with a notice listing the keywords that matched that item. It also scans content added as you scroll or navigate within a site. Clearing and saving the keyword list restores filtered content that's still in the page.
