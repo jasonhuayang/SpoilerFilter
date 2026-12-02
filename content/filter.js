@@ -6,16 +6,17 @@
   const ignored = `head, script, style, noscript, template, textarea, [${notice}]`;
   const card = [
     "li", "article", "tr", "[role='listitem']", "[role='article']", "[role='row']",
-    "shreddit-post", "shreddit-comment", ".Post",
+    "shreddit-post", "shreddit-comment",
     "ytd-rich-item-renderer", "ytd-compact-video-renderer",
     "ytd-video-renderer", "ytd-grid-video-renderer", "ytd-reel-item-renderer",
     "yt-lockup-view-model", "ytd-playlist-video-renderer", "ytd-comment-thread-renderer",
     "ytm-shorts-lockup-view-model", "ytm-shorts-lockup-view-model-v2"
   ].join(", ");
   const boundary = "html, body, main, section, ul, ol, table, [role='main'], [role='list'], [role='feed']";
-  const cardClass = /(?:^|[-_])(?:card|tile|feed-item|list-item|result-item)(?:$|[-_])/i;
+  const cardClass = /(?:^|[-_])(?:card|tile|post|feed-item|list-item|result-item)(?:$|[-_])/i;
   const inline = "a, abbr, b, bdi, bdo, cite, code, em, i, label, mark, q, s, small, span, strong, sub, sup, time, u, wbr";
   const replacements = new Map();
+  const revealedItems = new WeakSet();
   const watchedRoots = new WeakSet();
   const observer = new MutationObserver(handleChanges);
   const observation = {
@@ -41,7 +42,7 @@
     return node.nodeType === Node.ELEMENT_NODE && node.hasAttribute(notice);
   }
 
-  function containerFor(element) {
+  function containerFor(element, compoundMatches, found) {
     let fallback = element;
     let item;
     for (let current = element; current && !current.matches(boundary); current = parentOf(current)) {
@@ -53,6 +54,16 @@
           current.parentElement?.matches("ul, ol, [role='list'], [role='feed']") ||
           isRepeatedMediaItem(current))) {
         item = current;
+      }
+    }
+    if (!item && compoundMatches) {
+      // Find the closest wrapper that groups multiple pieces of content.
+      for (let group = fallback.parentElement; group?.matches("div") && !group.matches(boundary);
+        group = group.parentElement) {
+        if (Array.from(group.children).filter((child) => !isNotice(child)).length > 1) {
+          addKeywords(compoundMatches, group, found);
+          break;
+        }
       }
     }
     return item || fallback;
@@ -113,18 +124,18 @@
     observer.observe(root, observation);
   }
 
-  function collect(node, matches) {
+  function collect(node, matches, compoundMatches) {
     if (node.nodeType === Node.ELEMENT_NODE) {
       if (node.matches(ignored)) return;
-      check(node, matches);
+      check(node, matches, compoundMatches);
       const shadow = node.shadowRoot || (node instanceof HTMLElement && extensionShadowRoot(node));
       if (shadow) {
         watchShadow(shadow);
-        collect(shadow, matches);
+        collect(shadow, matches, compoundMatches);
       }
     }
     for (let child = node.firstElementChild; child; child = child.nextElementSibling) {
-      collect(child, matches);
+      collect(child, matches, compoundMatches);
     }
   }
 
@@ -138,13 +149,17 @@
     }
   }
 
-  function check(element, matches) {
+  function check(element, matches, compoundMatches) {
     if (element.matches(`${ignored}, ${boundary}`)) return;
     const found = matchingKeywords(element);
     if (!found.size) return;
-    const target = containerFor(element);
-    if (!matches.has(target)) matches.set(target, found);
-    else for (const keyword of found) matches.get(target).add(keyword);
+    const target = containerFor(element, compoundMatches, found);
+    addKeywords(matches, target, found);
+  }
+
+  function addKeywords(matches, target, found) {
+    if (!matches.has(target)) matches.set(target, new Set());
+    for (const keyword of found) matches.get(target).add(keyword);
   }
 
   function showNotice(target, message) {
@@ -153,29 +168,51 @@
     );
     placeholder.setAttribute(notice, "");
     if (target.hasAttribute("slot")) placeholder.slot = target.slot;
-    if (target.localName === "tr") {
-      const cell = placeholder.insertCell();
-      cell.colSpan = Math.max(1, target.cells.length);
-      cell.textContent = message;
-    } else {
-      placeholder.textContent = message;
+    const content = target.localName === "tr" ? placeholder.insertCell() : placeholder;
+    if (target.localName === "tr") content.colSpan = Math.max(1, target.cells.length);
+    content.textContent = message;
+    const show = document.createElement("button");
+    show.type = "button";
+    show.textContent = "Show anyway";
+    show.style.marginInlineStart = "0.75em";
+    show.addEventListener("click", () => {
+      revealedItems.add(target);
+      restore(target);
+    });
+    content.append(show);
+    for (const item of replacements.keys()) {
+      for (let ancestor = parentOf(item); ancestor; ancestor = parentOf(ancestor)) {
+        if (ancestor === target) {
+          restore(item);
+          break;
+        }
+      }
     }
     target.setAttribute(hidden, "");
     target.before(placeholder);
     replacements.set(target, placeholder);
   }
 
-  function applyMatches(matches) {
+  function applyMatches(matches, compoundMatches) {
     const matchingRules = new Map();
     for (const [target, found] of matches) {
       const labels = rules.filter(({ terms }) => terms.every((term) => found.has(term)))
         .map(({ label }) => label);
       if (labels.length) matchingRules.set(target, labels);
     }
+    for (const [target, found] of compoundMatches || []) {
+      const labels = rules.filter(({ terms }) => terms.length > 1 &&
+        terms.every((term) => found.has(term) || matches.get(target)?.has(term)))
+        .map(({ label }) => label);
+      if (labels.length) {
+        matchingRules.set(target, [...new Set([...(matchingRules.get(target) || []), ...labels])]);
+      }
+    }
     for (const [target, labels] of matchingRules) {
-      if (!target.isConnected || replacements.has(target)) continue;
+      if (!target.isConnected || replacements.has(target) || revealedItems.has(target)) continue;
       let ancestor = parentOf(target);
-      while (ancestor && !matchingRules.has(ancestor) && !replacements.has(ancestor)) {
+      while (ancestor && !matchingRules.has(ancestor) && !replacements.has(ancestor) &&
+          !revealedItems.has(ancestor)) {
         ancestor = parentOf(ancestor);
       }
       if (!ancestor) {
@@ -221,6 +258,7 @@
       }
     }
     const matches = new Map();
+    const compoundMatches = hasCompoundRules ? new Map() : null;
     const checked = new Set();
     for (const element of changed) {
       for (let current = element; current && !checked.has(current); current = parentOf(current)) {
@@ -229,24 +267,27 @@
           restore(current);
           rescan.add(current);
         }
-        check(current, matches);
+        check(current, matches, compoundMatches);
         if (current.matches(boundary)) break;
       }
     }
     for (const node of [...added, ...rescan]) {
-      if (node.isConnected && !node.closest(ignored)) collect(node, matches);
+      if (node.isConnected && !node.closest(ignored)) collect(node, matches, compoundMatches);
     }
     if (hasCompoundRules) {
       // A changed term can complete a rule with text elsewhere in the same item.
-      for (const target of [...matches.keys()]) collect(target, matches);
+      for (const target of new Set([...matches.keys(), ...compoundMatches.keys()])) {
+        collect(target, matches, compoundMatches);
+      }
     }
-    applyMatches(matches);
+    applyMatches(matches, compoundMatches);
   }
 
   function fullScan() {
     const matches = new Map();
-    if (document.body && keywords.size) collect(document.body, matches);
-    applyMatches(matches);
+    const compoundMatches = hasCompoundRules ? new Map() : null;
+    if (document.body && keywords.size) collect(document.body, matches, compoundMatches);
+    applyMatches(matches, compoundMatches);
   }
 
   function reveal() {
@@ -258,7 +299,8 @@
       ? labels.filter((value) => typeof value === "string" && value.trim()) : [];
     rules = validLabels.map((label) => ({
       label,
-      terms: label.trim().toLowerCase().replace(/\s+/gu, " ").split(/(?<=\S) \+ (?=\S)/u)
+      terms: label.trim().toLowerCase().replace(/\s+/gu, " ")
+        .split(/(?<=\S) \+ (?=\S)|(?<=[^\s+]) *\+ *(?=[^\s+])/u)
     }));
     keywords = new Set(rules.flatMap(({ terms }) => terms));
     hasCompoundRules = rules.some(({ terms }) => terms.length > 1);
