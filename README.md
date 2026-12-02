@@ -1,5 +1,7 @@
 # Spoiler Filter
 
+Look, I'm a fashionably late guy. I didn't buy GTA 6 on release. I probably won't watch Doomsday the day it comes out. And I watch basketball on tape delay. That said, I want to browse the internet without getting spoiled on past cultural events I care about. Is that too much to ask? To some websites, seemingly yes. Enter Spoiler Filter.
+
 Spoiler Filter is a Chrome Manifest V3 extension that hides page items that contain your keywords. It checks text and image descriptions, treats capitalization as equivalent, and matches keywords as substrings. For example, `GTA6` also matches `gta6 trailer`. Enter `GTA 6` on a separate line to catch the spaced spelling.
 
 ## Install in Chrome
