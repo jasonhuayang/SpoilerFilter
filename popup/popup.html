@@ -9,13 +9,18 @@
 </head>
 <body>
   <h1>Spoiler Filter</h1>
+  <label class="filter-toggle">
+    <input id="enabled" type="checkbox" role="switch" disabled>
+    <span>Spoiler filtering</span>
+  </label>
+  <p id="toggle-status" role="status"></p>
   <form>
     <label for="keywords">Keywords and phrases</label>
     <p id="hint">Enter one per line. Matching ignores case.</p>
     <textarea id="keywords" rows="6" aria-describedby="hint" placeholder="GTA6" disabled></textarea>
     <div class="actions">
       <button disabled>Save keywords</button>
-      <span role="status"></span>
+      <span id="keyword-status" role="status"></span>
     </div>
   </form>
 </body>

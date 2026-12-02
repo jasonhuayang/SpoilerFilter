@@ -28,7 +28,8 @@
   let keywords = [];
   let keywordLabels = [];
   let initialSettingsLoaded = false;
-  let settingsRevision = 0;
+  const settings = { enabled: true, keywords: [] };
+  const changedSettings = new Set();
   let shadowStyles;
 
   function parentOf(element) {
@@ -106,17 +107,16 @@
         `);
       }
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, shadowStyles];
-      observer.observe(root, observation);
       watchedRoots.add(root);
     }
+    observer.observe(root, observation);
   }
 
   function collect(node, matches) {
     if (node.nodeType === Node.ELEMENT_NODE) {
       if (node.matches(ignored)) return;
       check(node, matches);
-      const shadow = node.shadowRoot ||
-        (node instanceof HTMLElement && chrome.dom?.openOrClosedShadowRoot(node));
+      const shadow = node.shadowRoot || (node instanceof HTMLElement && extensionShadowRoot(node));
       if (shadow) {
         watchShadow(shadow);
         collect(shadow, matches);
@@ -124,6 +124,16 @@
     }
     for (let child = node.firstElementChild; child; child = child.nextElementSibling) {
       collect(child, matches);
+    }
+  }
+
+  function extensionShadowRoot(element) {
+    if (!chrome.runtime?.id) return;
+    try {
+      return chrome.dom?.openOrClosedShadowRoot(element);
+    } catch (error) {
+      if (error.message !== "Extension context invalidated.") throw error;
+      observer.disconnect();
     }
   }
 
@@ -175,6 +185,11 @@
   }
 
   function handleChanges(records) {
+    // Chrome can leave this observer running in open tabs after an extension reload.
+    if (!chrome.runtime?.id) {
+      observer.disconnect();
+      return;
+    }
     const changed = new Set();
     const added = new Set();
     const rescan = new Set();
@@ -235,8 +250,15 @@
     if (keywords.length) {
       observer.observe(document, observation);
       fullScan();
+    } else {
+      observer.disconnect();
     }
     if (!keywords.length || document.readyState !== "loading") reveal();
+  }
+
+  function applySettings() {
+    initialSettingsLoaded = true;
+    setKeywords(settings.enabled === false ? [] : settings.keywords);
   }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -249,19 +271,24 @@
   }, { once: true });
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes.keywords) {
-      settingsRevision++;
-      initialSettingsLoaded = true;
-      setKeywords(changes.keywords.newValue);
+    if (area !== "local") return;
+    if (!changes.enabled && !changes.keywords) return;
+    for (const key of Object.keys(settings)) {
+      if (!changes[key]) continue;
+      if (!initialSettingsLoaded) changedSettings.add(key);
+      settings[key] = changes[key].newValue;
     }
+    if (initialSettingsLoaded) applySettings();
   });
 
-  chrome.storage.local.get("keywords").then(({ keywords }) => {
-    if (settingsRevision) return;
-    initialSettingsLoaded = true;
-    setKeywords(keywords);
+  chrome.storage.local.get(Object.keys(settings)).catch(() => ({})).then((stored) => {
+    for (const key of Object.keys(settings)) {
+      if (!changedSettings.has(key) && key in stored) settings[key] = stored[key];
+    }
+    changedSettings.clear();
+    applySettings();
     if (!document.documentElement) {
       document.addEventListener("DOMContentLoaded", reveal, { once: true });
     }
-  }).catch(reveal);
+  });
 })();

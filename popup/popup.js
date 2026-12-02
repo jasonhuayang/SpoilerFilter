@@ -1,18 +1,36 @@
 const form = document.querySelector("form");
 const input = document.querySelector("textarea");
 const save = document.querySelector("button");
-const status = document.querySelector("[role=status]");
+const status = document.querySelector("#keyword-status");
+const toggle = document.querySelector("#enabled");
+const toggleStatus = document.querySelector("#toggle-status");
 
-async function loadKeywords() {
+async function loadSettings() {
   try {
-    const { keywords = [] } = await chrome.storage.local.get("keywords");
+    const { keywords = [], enabled = true } = await chrome.storage.local.get(["keywords", "enabled"]);
     input.value = keywords.join("\n");
+    toggle.checked = enabled !== false;
+    toggle.disabled = false;
     input.disabled = false;
     save.disabled = false;
   } catch {
-    status.textContent = "Could not load keywords.";
+    toggleStatus.textContent = "Could not load filter settings.";
   }
 }
+
+toggle.addEventListener("change", async () => {
+  const enabled = toggle.checked;
+  toggle.disabled = true;
+  toggleStatus.textContent = "";
+  try {
+    await chrome.storage.local.set({ enabled });
+  } catch {
+    toggle.checked = !enabled;
+    toggleStatus.textContent = "Could not update spoiler filtering.";
+  } finally {
+    toggle.disabled = false;
+  }
+});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -40,4 +58,4 @@ form.addEventListener("submit", async (event) => {
 });
 
 input.addEventListener("input", () => { status.textContent = ""; });
-loadKeywords();
+loadSettings();
