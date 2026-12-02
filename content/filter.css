@@ -1,0 +1,20 @@
+:root:not([data-spoiler-filter-ready]) {
+  opacity: 0 !important;
+}
+
+[data-spoiler-filter-hidden] {
+  display: none !important;
+}
+
+[data-spoiler-filter-notice] {
+  display: block !important;
+  box-sizing: border-box;
+  margin: 4px;
+  padding: 10px 12px;
+  border: 1px solid #a89bc0;
+  border-radius: 8px;
+  background: #f4eefc;
+  color: #302540;
+  font: 14px/1.45 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}

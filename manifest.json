@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Spoiler Filter",
+  "version": "1.0.0",
+  "description": "Hide posts, videos, and other page elements that mention your spoiler keywords.",
+  "permissions": ["storage"],
+  "action": {
+    "default_title": "Spoiler Filter",
+    "default_popup": "popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "run_at": "document_start",
+      "css": ["content/filter.css"],
+      "js": ["content/filter.js"]
+    }
+  ]
+}
